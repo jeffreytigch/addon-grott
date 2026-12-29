@@ -28,6 +28,18 @@ if ! bashio::fs.file_exists "$DATA_PATH/grott.ini"; then
 
 fi
 
+# Seed the record layouts bundled with the add-on into the data directory.
+# Existing files are preserved so users can override a layout.
+for layout in /app/layouts/*.json; do
+    [ -f "$layout" ] || continue
+    name="$(basename "$layout")"
+    target="$DATA_PATH/$name"
+    if [ ! -e "$target" ]; then
+        cp "$layout" "$target" || bashio::exit.nok "Could not copy layout $name"
+        bashio::log.debug "Installed default layout: $name"
+    fi
+done
+
 # Follow shellcheck recommendations
 if bashio::config.has_value 'verbose'; then
     # bug in grott code, see: https://github.com/johanmeijer/grott/pull/304
@@ -221,17 +233,47 @@ function export_config() {
     done
 }
 
+# Default MQTT variables so they are always defined, even when the mqtt
+# option is partially configured or the Supervisor service is unavailable.
+GROTT_CONFIG_MQTT_HOST=""
+GROTT_CONFIG_MQTT_PORT=""
+GROTT_CONFIG_MQTT_USER=""
+GROTT_CONFIG_MQTT_PASSWORD=""
+
 export_config 'mqtt'
 
-# If the mqtt block is empty, but the mqtt service exists, use that.
-if bashio::config.is_empty 'mqtt' && bashio::var.has_value "$(bashio::services 'mqtt')"; then
-    GROTT_CONFIG_MQTT_HOST="$(bashio::services 'mqtt' 'host')"
-    GROTT_CONFIG_MQTT_PORT="$(bashio::services 'mqtt' 'port')"
-    GROTT_CONFIG_MQTT_USER="$(bashio::services 'mqtt' 'username')"
-    GROTT_CONFIG_MQTT_PASSWORD="$(bashio::services 'mqtt' 'password')"
+# If the mqtt block is empty, use the MQTT service managed by Home Assistant.
+# The service can be temporarily unavailable after a Home Assistant restart,
+# so retry for a short while before giving up.
+if bashio::config.is_empty 'mqtt'; then
+    attempt=1
+    while ! bashio::services.available 'mqtt'; do
+        if [ "$attempt" -ge 6 ]; then
+            bashio::log.error "MQTT service is not available"
+            break
+        fi
+        bashio::log.warning "MQTT service not ready, retrying in 5 seconds (${attempt}/6)..."
+        sleep 5
+        attempt=$((attempt + 1))
+    done
+
+    if bashio::services.available 'mqtt'; then
+        GROTT_CONFIG_MQTT_HOST="$(bashio::services 'mqtt' 'host')"
+        GROTT_CONFIG_MQTT_PORT="$(bashio::services 'mqtt' 'port')"
+        GROTT_CONFIG_MQTT_USER="$(bashio::services 'mqtt' 'username')"
+        GROTT_CONFIG_MQTT_PASSWORD="$(bashio::services 'mqtt' 'password')"
+    fi
+fi
+
+if ! bashio::var.has_value "$GROTT_CONFIG_MQTT_PORT"; then
+    GROTT_CONFIG_MQTT_PORT="1883"
 fi
 
 if bashio::config.true 'ha_plugin'; then
+    if ! bashio::var.has_value "$GROTT_CONFIG_MQTT_HOST"; then
+        bashio::exit.nok "MQTT broker is not configured. Start the Mosquitto broker add-on or set the mqtt add-on option."
+    fi
+
     # pre configure the extension to use the integrated mosquitto broker
     gextension="True"
     gextname="grottext.ha"
@@ -246,8 +288,16 @@ fi
 # Auto configure the MQTT output if enabled
 if bashio::config.true 'grott_mqtt'; then
     # if using the addon we are required to put an IP, we can't use a DNS
-    if bashio::var.has_value "$(bashio::services 'mqtt')"; then
-        GROTT_CONFIG_MQTT_HOST="$(dig "$GROTT_CONFIG_MQTT_HOST" +short)"
+    if bashio::var.has_value "$GROTT_CONFIG_MQTT_HOST" \
+        && ! [[ "$GROTT_CONFIG_MQTT_HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        resolved_ip="$(dig +short "$GROTT_CONFIG_MQTT_HOST" A \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' \
+            | head -n 1 || true)"
+        if bashio::var.has_value "$resolved_ip"; then
+            GROTT_CONFIG_MQTT_HOST="$resolved_ip"
+        else
+            bashio::log.warning "Could not resolve MQTT host '$GROTT_CONFIG_MQTT_HOST' to an IPv4 address"
+        fi
     fi
     export gmqttauth="True"
     export gmqttip="$GROTT_CONFIG_MQTT_HOST"

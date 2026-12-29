@@ -125,6 +125,8 @@ The add-on creates a folder in home assistant. You can find it in the `/addon_co
 
 You can create/modify the `grott.ini` using the file editor add-on or VS Code add-on. This allows you to add pvoutput support or to add a custom JSON layout.
 
+The add-on includes the additional record layout files provided by upstream grott and copies them next to `grott.ini` on first start. Existing files are kept, so you can add a custom layout or replace a bundled one by putting a JSON file in the same directory. To pick up a newer bundled layout after an add-on update, remove the old copy from the configuration directory and restart the add-on.
+
 ### PVOuput
 
 [How to configure PVOutput](https://github.com/johanmeijer/grott/wiki/PVOutput.org-support)

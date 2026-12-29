@@ -15,10 +15,25 @@ COPY script.sh /app/script.sh
 RUN chmod a+x /app/script.sh
 
 WORKDIR /app
+# Copy additional record layouts into /app/layouts. Skip layouts already
+# built into grott or superseded by a newer file with the same record type.
 RUN curl -Lk "https://github.com/johanmeijer/grott/archive/$GIT_REF.tar.gz" --output files.tar.gz \
     && tar --strip-components=1 -xzf files.tar.gz \
     && rm files.tar.gz \
-    && cp "examples/Record Layout/T065020.json" ./
+    && mkdir -p /app/layouts \
+    && for layout in "examples/Record Layout"/*.json; do \
+        name="$(basename "$layout")"; \
+        case "$name" in \
+            "t050104.json"|"t060104 .json"|"T06221b.json"|\
+            "t06NNNNX.json"|"t06NNNNXSPH.json"|"t06NNNNXTL3.json"|\
+            "t060120 .json"|"T06NNNNXMIN.json") continue ;; \
+        esac; \
+        if ! python3 -m json.tool "$layout" > /dev/null 2>&1; then \
+            echo "Skipping invalid layout: $name"; \
+            continue; \
+        fi; \
+        cp "$layout" /app/layouts/; \
+    done
 
 
 

@@ -1,9 +1,9 @@
 ---
-name: Grott stable branch (2.8)
-version: dev
-slug: grott
+name: Grott fix fork (2.8)
+version: 0.1.13
+slug: grott-fix
 description: The Growatt inverter monitor with current HA plugin integrated
-url: https://github.com/egguy/addon-grott
+url: https://github.com/jeffreytigch/addon-grott
 arch:
   - armhf
   - armv7

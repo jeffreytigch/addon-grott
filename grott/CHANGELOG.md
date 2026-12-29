@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.13
+
+- Fix MQTT startup race after Home Assistant restarts
+- Bundle additional upstream record layouts
+
 ## 0.1.11
 
 - ⬆️ Updated the version of grott used to 20240722 @egguy (#71)
